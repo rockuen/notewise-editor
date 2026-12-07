@@ -1,6 +1,7 @@
 import Vditor from 'vditor';
 import 'vditor/dist/index.css';
 import type { ColorRole, DocumentInfo, EditorSettings, WikiLinkCandidate } from '../messages';
+import { installLuteStrikethroughPatch, isStrikethrough1Off } from './lutePatch';
 import { sendError, sendInfo, sendOpenLink, sendOpenWikiLink, sendPasteImage } from './sync';
 
 export interface NoteWiseEditorView {
@@ -74,6 +75,8 @@ export function createMarkdownEditor(
   let detachInlineFormatHotkeys: (() => void) | undefined;
   let detachFindBar: (() => void) | undefined;
 
+  // Before vditor loads lute: its first render must already ignore single `~`.
+  installLuteStrikethroughPatch();
   const vditor = new Vditor(host, {
     width: '100%',
     height: '100%',
@@ -130,12 +133,19 @@ export function createMarkdownEditor(
       },
     },
     after() {
-      // Like Obsidian, only `~~text~~` strikes through. lute also treats a single
-      // `~text~` as strikethrough, which mangles ranges such as `8~10°C (4~7)`.
-      // vditor exposes no option for it, so switch it off on its lute instance
-      // and re-render what init already rendered with it on.
-      getInternalVditor(vditor)?.lute?.SetGFMStrikethrough1?.(false);
-      if (visibleDocument.body.includes('~')) vditor.setValue(visibleDocument.body, true);
+      // Single `~` strikethrough is normally off before init rendered (see
+      // lutePatch.ts). Should vditor ever get its lute instance some other way,
+      // switch it off here and re-render what init rendered with it on.
+      const lute = getInternalVditor(vditor)?.lute;
+      if (!isStrikethrough1Off(lute)) {
+        lute?.SetGFMStrikethrough1?.(false);
+        if (visibleDocument.body.includes('~')) vditor.setValue(visibleDocument.body, true);
+      } else if (visibleDocument.body.includes('~')) {
+        // The re-render this replaces also restarted the undo history right
+        // here (setValue's clearStack). Keep that, so undo in a `~` note acts
+        // as before: typing in the first moments after opening stays undoable.
+        vditor.clearStack();
+      }
       patchLinkOpening(parent);
       patchCodeBlockCopy(parent);
       dockVditorToolbar(parent);

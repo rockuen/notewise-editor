@@ -9,6 +9,8 @@ tsup.config.ts
 *.vsix
 **/*.map
 HANDOFF.md
+.gitignore
+test
 
 # Heavy vditor renderers we don't bundle: KaTeX is the default math engine, and
 # diagram/chart/sheet libraries go unused in plain notes. Excluding them keeps the
@@ -23,3 +25,20 @@ dist/vditor/dist/js/smiles-drawer/**
 dist/vditor/dist/js/flowchart.js/**
 dist/vditor/dist/js/plantuml/**
 _nw_*
+
+# vditor ships its own prebuilt bundles and type declarations next to the
+# runtime assets. NoteWise bundles vditor into main.global.js, so only dist/js,
+# dist/css and dist/images are loaded at runtime (index.css and method.min.js
+# only back vditor's PDF/HTML export, which the toolbar does not offer).
+dist/vditor/dist/*.js
+dist/vditor/dist/*.css
+dist/vditor/dist/*.d.ts
+dist/vditor/dist/ts/**
+dist/vditor/dist/types/**
+# The webview's Chromium loads KaTeX's woff2 fonts; the ttf/woff fallbacks are never fetched.
+dist/vditor/dist/js/katex/fonts/*.ttf
+dist/vditor/dist/js/katex/fonts/*.woff
+# The editor runs vditor with lang ko_KR; en_US stays as the spare.
+dist/vditor/dist/js/i18n/**
+!dist/vditor/dist/js/i18n/ko_KR.js
+!dist/vditor/dist/js/i18n/en_US.js

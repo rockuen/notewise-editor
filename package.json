@@ -2,7 +2,7 @@
   "name": "notewise-editor",
   "displayName": "NoteWise Markdown Editor",
   "description": "No more Obsidian switching. Calendar-aware Markdown editor for VS Code.",
-  "version": "0.1.59",
+  "version": "0.1.60",
   "publisher": "rockuen",
   "author": {
     "name": "rockuen",
@@ -525,6 +525,12 @@
           "default": "assets",
           "description": "Folder where pasted images are saved. Relative paths are resolved from the Markdown file folder. Use ${projectRoot}/assets to save from the workspace root."
         },
+        "noteWise.editor.largeNoteThresholdKB": {
+          "type": "number",
+          "minimum": 0,
+          "default": 200,
+          "markdownDescription": "Before opening a Markdown note larger than this many KB (1 KB = 1024 bytes) in NoteWise, ask whether to use the text editor instead - very large notes can freeze NoteWise for a while. `0` turns the question off."
+        },
         "noteWise.editor.customCss": {
           "type": "string",
           "default": "",
@@ -537,6 +543,7 @@
     "build": "tsup && node scripts/copy-vditor-assets.mjs",
     "watch": "tsup --watch",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies",
     "publish:openvsx": "npx ovsx publish"

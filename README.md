@@ -6,9 +6,10 @@ NoteWise Markdown Editor combines a calendar sidebar with a polished Markdown li
 
 ## Features
 
-- Calendar sidebar with date-based note navigation from DateWise. It opens in the right-hand Secondary Side Bar by default (VS Code 1.106+); `Ctrl+Shift+B` / `Cmd+Shift+B` toggles it. Drag the NoteWise icon to move it elsewhere - VS Code remembers your layout.
+- Calendar sidebar with date-based note navigation from DateWise. It opens in the right-hand Secondary Side Bar by default (VS Code 1.106+); `Ctrl+Shift+B` / `Cmd+Shift+B` or the `NoteWise` status bar item toggles it. NoteWise does not open it at startup; VS Code brings it back if it was open when you last closed the window. Drag the NoteWise icon to move it elsewhere - VS Code remembers your layout.
 - Optional Google Calendar schedule in the calendar sidebar (via gogcli). Set `noteWise.calendar.showSchedule` to `false` - or click the turn-off button in the login/token-expired box - to hide it and stop every gogcli call.
 - Custom live editor for `.md` and `.markdown` files.
+- Notes over 200 KB ask before opening in NoteWise, which can freeze for a while on very large notes, and offer the text editor instead. Change the limit with `noteWise.editor.largeNoteThresholdKB` (`0` turns the question off).
 - Markdown preview behavior for tables, images, links, headings, lists, and blockquotes while staying editable.
 - External `http`, `https`, `mailto`, and `tel` links open through the OS default browser/app.
 - Local `.html` files open in the web browser instead of an editor tab - both note links and calendar clicks - keeping any `#anchor` from the link. Set `noteWise.openHtmlIn` to `editor` to go back to the old behavior.
@@ -55,6 +56,7 @@ NoteWise keeps the existing setting keys for compatibility:
   "noteWise.editor.theme.mode": "auto",
   "noteWise.editor.ui.fontFamily": "",
   "noteWise.editor.imageSaveFolder": "assets",
+  "noteWise.editor.largeNoteThresholdKB": 200,
   "noteWise.editor.customCss": "",
   "noteWise.editor.indentation.listStep": 18,
   "noteWise.editor.indentation.blockquoteStep": 14,
@@ -73,6 +75,7 @@ cd "C:\Users\FURSYS\OneDrive\Developed Apps\notewise-editor"
 ```powershell
 npm install
 npm run typecheck
+npm test
 npm run build
 npm run package
 ```

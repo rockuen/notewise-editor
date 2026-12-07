@@ -809,7 +809,11 @@ class CalendarViewProvider {
             }
         }
         try {
-            await vscode.workspace.fs.rename(vscode.Uri.file(filePath), newUri, { overwrite: false });
+            // A WorkspaceEdit (not workspace.fs.rename) fires onWillRenameFiles, which
+            // NoteWise uses to keep a large note it has open from asking again.
+            const edit = new vscode.WorkspaceEdit();
+            edit.renameFile(vscode.Uri.file(filePath), newUri, { overwrite: false });
+            if (!(await vscode.workspace.applyEdit(edit))) throw new Error('VS Code did not apply the rename.');
             this._postMessage('commandSaved', { time: '', label: 'rename', text: newName });
         } catch (err) {
             vscode.window.showErrorMessage(`Failed to rename: ${err?.message || String(err)}`);
@@ -2270,9 +2274,9 @@ function activateDateWise(context) {
     statusBarItem.show();
     context.subscriptions.push(statusBarItem);
 
-    setTimeout(() => {
-        vscode.commands.executeCommand('noteWise.calendarView.focus');
-    }, 3000);
+    // The calendar is not opened at startup: its webview, workspace index and
+    // file watcher only exist once the user opens the view (status bar item,
+    // Ctrl+Shift+B) or VS Code restores a layout that had it open.
 }
 
 function deactivateDateWise() {}

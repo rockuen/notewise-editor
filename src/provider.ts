@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { getHtmlOpenTarget, isHtmlPath, openInDefaultBrowser } from './browser';
 import { defaultUiFontFamily } from './fonts';
+import { chooseNoteEditor, DEFAULT_LARGE_NOTE_THRESHOLD_KB, largeNoteQuestion, type NoteEditorChoice } from './largeNote';
 import type { ClientMessage, ColorRole, DocumentInfo, EditorPalette, EditorSettings, HostMessage, StageColors, StageIndentation, ThemeMode, SyntaxVisibility, WikiLinkCandidate } from './messages';
 
 export const VIEW_TYPE = 'notewise.editor';
@@ -18,8 +19,19 @@ const WHITE_HEADING_COLORS = ['#b0009f', '#9b6500', '#007d91', '#4f7d00', '#6d55
 const WHITE_LIST_COLORS = ['#4a4540', '#4a4540', '#4a4540', '#4a4540', '#4a4540', '#4a4540'];
 const WHITE_QUOTE_COLORS = ['#4d5560', '#4d5560', '#4d5560', '#4d5560', '#4d5560', '#4d5560'];
 
+const OPEN_IN_TEXT_EDITOR = 'Open in Text Editor';
+const OPEN_ANYWAY = 'Open Anyway';
+
 export class MarkdownStageLiveProvider implements vscode.CustomTextEditorProvider {
-  private readonly panels = new Set<vscode.WebviewPanel>();
+  /** Live NoteWise panels and the document URI each one shows. */
+  private readonly panels = new Map<vscode.WebviewPanel, string>();
+  /** One large-note question per URI, shared by editors opening it at the same time. */
+  private readonly pendingChoices = new Map<string, Promise<NoteEditorChoice>>();
+  /**
+   * New URIs of notes renamed while open in NoteWise. VS Code closes the old
+   * panel and resolves a new one for the new path; that one should not ask.
+   */
+  private readonly renamedOpenNotes = new Set<string>();
   private readonly updateTimers = new Map<vscode.WebviewPanel, ReturnType<typeof setTimeout>>();
   private editTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingEdit: string | undefined;
@@ -40,16 +52,41 @@ export class MarkdownStageLiveProvider implements vscode.CustomTextEditorProvide
       }),
       vscode.window.onDidChangeActiveColorTheme(() => {
         this.broadcastSettings();
+      }),
+      vscode.workspace.onWillRenameFiles((event) => {
+        for (const { oldUri, newUri } of event.files) {
+          const from = oldUri.toString();
+          for (const uri of this.panels.values()) {
+            // The file itself, or a note inside a renamed folder.
+            if (uri !== from && !uri.startsWith(`${from}/`)) continue;
+            // Kept until that editor resolves, which for a background tab is
+            // only when it is next shown.
+            this.renamedOpenNotes.add(newUri.toString() + uri.slice(from.length));
+          }
+        }
       })
     );
   }
 
-  resolveCustomTextEditor(
+  async resolveCustomTextEditor(
     document: vscode.TextDocument,
     webviewPanel: vscode.WebviewPanel,
-    _token: vscode.CancellationToken
-  ): void | Thenable<void> {
-    this.panels.add(webviewPanel);
+    token: vscode.CancellationToken
+  ): Promise<void> {
+    let disposed = false;
+    const disposeWatch = webviewPanel.onDidDispose(() => {
+      disposed = true;
+    });
+    try {
+      const choice = await this.chooseEditor(document);
+      // Closed while the question was open: nothing left to fill.
+      if (disposed || token.isCancellationRequested) return;
+      if (choice === 'text' && (await this.reopenInTextEditor(document, webviewPanel))) return;
+      if (disposed) return;
+    } finally {
+      disposeWatch.dispose();
+    }
+    this.panels.set(webviewPanel, document.uri.toString());
     this.notifyCalendarActiveFile(document, webviewPanel);
 
     webviewPanel.webview.options = {
@@ -153,6 +190,68 @@ export class MarkdownStageLiveProvider implements vscode.CustomTextEditorProvide
       if (timer) clearTimeout(timer);
       this.updateTimers.delete(webviewPanel);
     });
+  }
+
+  /** Asks first when the note is over `noteWise.editor.largeNoteThresholdKB`. */
+  private chooseEditor(document: vscode.TextDocument): Promise<NoteEditorChoice> {
+    const sizeBytes = Buffer.byteLength(document.getText(), 'utf8');
+    const thresholdKB = vscode.workspace
+      .getConfiguration('noteWise.editor')
+      .get<number>('largeNoteThresholdKB', DEFAULT_LARGE_NOTE_THRESHOLD_KB);
+    const uri = document.uri.toString();
+    const pending = this.pendingChoices.get(uri);
+    if (pending) return pending;
+    const choice = chooseNoteEditor({
+      sizeBytes,
+      thresholdKB,
+      alreadyOpenInNoteWise: [...this.panels.values()].includes(uri) || this.renamedOpenNotes.delete(uri),
+      ask: async () => {
+        let picked: string | undefined;
+        try {
+          picked = await vscode.window.showWarningMessage(
+            largeNoteQuestion(sizeBytes, thresholdKB),
+            {
+              modal: true,
+              detail: 'Change the limit with the noteWise.editor.largeNoteThresholdKB setting (0 turns this question off).',
+            },
+            OPEN_IN_TEXT_EDITOR,
+            OPEN_ANYWAY
+          );
+        } catch {
+          // VS Code refuses dialogs in some modes (e.g. extension tests).
+          void vscode.window.showInformationMessage(
+            `${largeNoteQuestion(sizeBytes, thresholdKB)} It opened in the text editor because the question could not be shown.`
+          );
+          return 'text';
+        }
+        if (picked === OPEN_ANYWAY) return 'notewise';
+        if (picked === OPEN_IN_TEXT_EDITOR) return 'text';
+        return undefined;
+      },
+    });
+    this.pendingChoices.set(uri, choice);
+    void choice.finally(() => this.pendingChoices.delete(uri));
+    return choice;
+  }
+
+  /**
+   * The webview never gets content. `default` names VS Code's text editor
+   * explicitly, so a `workbench.editorAssociations` entry sending Markdown to
+   * NoteWise cannot route it back here. False when the text editor failed to
+   * open: NoteWise then opens the note itself rather than leave nothing.
+   */
+  private async reopenInTextEditor(document: vscode.TextDocument, webviewPanel: vscode.WebviewPanel): Promise<boolean> {
+    try {
+      await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default', {
+        viewColumn: webviewPanel.viewColumn ?? vscode.ViewColumn.Active,
+        preview: false,
+      });
+    } catch (error) {
+      vscode.window.showErrorMessage(`NoteWise could not open the text editor, so it opens the note itself: ${String(error)}`);
+      return false;
+    }
+    webviewPanel.dispose();
+    return true;
   }
 
   private notifyCalendarActiveFile(document: vscode.TextDocument, webviewPanel: vscode.WebviewPanel) {
@@ -290,7 +389,7 @@ export class MarkdownStageLiveProvider implements vscode.CustomTextEditorProvide
 
   private broadcastSettings() {
     const settings = this.getEditorSettings();
-    for (const panel of this.panels) {
+    for (const panel of this.panels.keys()) {
       this.post(panel, { type: 'settings', settings });
     }
   }
