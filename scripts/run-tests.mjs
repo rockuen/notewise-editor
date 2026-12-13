@@ -5,6 +5,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'tsup';
+import { vditorPatchPlugin } from './vditor-patches.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const testDir = join(root, 'test');
@@ -29,6 +30,8 @@ await build({
   clean: false,
   dts: false,
   noExternal: [/.*/],
+  // Tests see vditor as the webview bundle does.
+  esbuildPlugins: [vditorPatchPlugin()],
   esbuildOptions(options) {
     options.alias = { vscode: join(testDir, 'mocks', 'vscode.ts') };
     // esbuild captured the working directory when tsup was imported.

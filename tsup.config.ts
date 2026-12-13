@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsup';
+import { vditorPatchPlugin } from './scripts/vditor-patches.mjs';
 
 export default defineConfig([
   {
@@ -25,5 +26,6 @@ export default defineConfig([
     clean: false,
     splitting: false,
     dts: false,
+    esbuildPlugins: [vditorPatchPlugin()],
   },
 ]);
