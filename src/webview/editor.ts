@@ -74,6 +74,7 @@ export function createMarkdownEditor(
   let detachHeadingHotkeys: (() => void) | undefined;
   let detachInlineFormatHotkeys: (() => void) | undefined;
   let detachFindBar: (() => void) | undefined;
+  let detachWrappedCellArrows: (() => void) | undefined;
 
   // Before vditor loads lute: its first render must already ignore single `~`.
   installLuteStrikethroughPatch();
@@ -157,6 +158,8 @@ export function createMarkdownEditor(
       });
       detachFindBar?.();
       detachFindBar = mountFindBar(parent);
+      detachWrappedCellArrows?.();
+      detachWrappedCellArrows = patchWrappedCellArrows(parent);
       detachImeComposition?.();
       detachImeComposition = patchImeComposition(parent, vditor);
       detachTabIndentHandling?.();
@@ -228,6 +231,8 @@ export function createMarkdownEditor(
       detachInlineFormatHotkeys = undefined;
       detachFindBar?.();
       detachFindBar = undefined;
+      detachWrappedCellArrows?.();
+      detachWrappedCellArrows = undefined;
       detachImageResize();
       clearWikiLinkDecorations();
       vditor.destroy();
@@ -1076,6 +1081,58 @@ function patchHeadingHotkeys(root: HTMLElement, afterCommand: () => void): () =>
 
   root.addEventListener('keydown', onKeyDown, true);
   return () => root.removeEventListener('keydown', onKeyDown, true);
+}
+
+/**
+ * vditor's table handling (fixTable) moves the caret a whole row on ArrowUp /
+ * ArrowDown inside a cell. Cells wrap long text now, so one cell can span
+ * several lines. Try the browser's own line move first: if the caret lands on
+ * another line of the same cell, keep that and the key never reaches vditor;
+ * otherwise put the caret back and let vditor step to the next row.
+ * (Asking the browser beats measuring caret rects, which cannot tell the end
+ * of one wrapped line from the start of the next and are thrown off by tall
+ * inline content or a caret right after a <br>.)
+ */
+function patchWrappedCellArrows(root: HTMLElement): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as Element | null;
+    if (!target || !root.contains(target) || !target.closest('.vditor-ir, .vditor-wysiwyg')) return;
+    // This capture listener runs before vditor's keydown, which would hand the
+    // arrows to an open hint list; leave them to it.
+    if (isHintListOpen(root)) return;
+
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return;
+    const saved = selection.getRangeAt(0).cloneRange();
+    const start = saved.startContainer;
+    const cell = (start instanceof Element ? start : start.parentElement)?.closest('td, th');
+    if (!cell || !root.contains(cell)) return;
+    if (cell.closest('.vditor-ir__preview, .vditor-wysiwyg__preview')) return;
+
+    selection.modify('move', event.key === 'ArrowUp' ? 'backward' : 'forward', 'line');
+    const moved = selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined;
+    const stayedInCell = !!moved && cell.contains(moved.startContainer)
+      && (moved.startContainer !== saved.startContainer || moved.startOffset !== saved.startOffset);
+    if (stayedInCell) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    selection.removeAllRanges();
+    selection.addRange(saved);
+  };
+
+  root.addEventListener('keydown', onKeyDown, true);
+  return () => root.removeEventListener('keydown', onKeyDown, true);
+}
+
+/** vditor's hint list; toolbar sub-menus share the class but sit hidden by CSS. */
+function isHintListOpen(root: HTMLElement): boolean {
+  return Array.from(root.querySelectorAll<HTMLElement>('.vditor-hint')).some(
+    (hint) => getComputedStyle(hint).display !== 'none' && hint.querySelector('button') !== null,
+  );
 }
 
 /**
@@ -2584,19 +2641,25 @@ body {
 .vditor-reset blockquote li {
   color: var(--msl-doc-fg, var(--vscode-editor-foreground)) !important;
 }
+/* Tables read like Obsidian's: columns sized by their content, text wrapping
+   inside its cell, compact cells in body-size text and a thin grid. Vditor's
+   index.css makes the table display:block (so a wide one can scroll) and every
+   cell white-space:nowrap, and the width used to be max-content, so a long
+   cell never wrapped and pushed the table past the page instead.
+   fit-content keeps a small table as wide as its content and caps a big one at
+   the page; the anonymous table box inside then shrinks its columns to fit, and
+   only a table whose columns cannot shrink any further scrolls sideways. */
 .vditor-reset table {
-  /* Vditor turns tables into display:block for scrollability, so cells keep their
-     intrinsic width while width:100% would stretch only the border box — size the
-     box to its content instead, and scroll inside it when wider than the page. */
-  width: max-content !important;
+  width: fit-content !important;
   max-width: 100% !important;
-  border-collapse: separate !important;
+  border-collapse: collapse !important;
   border-spacing: 0 !important;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid var(--msl-doc-rule) !important;
-  border-radius: 9px;
-  font-size: .95em;
+  border: 0 !important;
+  border-radius: 0 !important;
+  font-size: 1em;
+  line-height: 1.5;
 }
 /* Vditor's content-theme stylesheet (e.g. dark.css) paints row backgrounds; if it
    gets out of sync with the palette the table turns dark on a light page. The
@@ -2607,22 +2670,45 @@ body {
 }
 .vditor-reset th,
 .vditor-reset td {
-  padding: 8px 10px !important;
-  border-right: 1px solid var(--msl-doc-rule-soft) !important;
-  border-bottom: 1px solid var(--msl-doc-rule-soft) !important;
+  padding: 5px 10px !important;
+  border: 1px solid var(--msl-doc-rule) !important;
   vertical-align: top;
 }
-.vditor-reset th:last-child,
-.vditor-reset td:last-child { border-right: 0 !important; }
-.vditor-reset tr:last-child > th,
-.vditor-reset tr:last-child > td { border-bottom: 0 !important; }
+/* Outranks vditor's nowrap cell rule without !important, so an HTML table's
+   own inline white-space (e.g. pre) still wins. keep-all breaks Korean between
+   words, not inside them, and break-word still splits a word wider than the
+   page. Not anywhere on the whole cell: that shrinks the narrowest a column
+   may get to one letter, and the table layout then chops short cells (names,
+   dates) letter by letter to feed the longest column. */
+.vditor-reset table tr > :is(td, th) {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+/* Links and code (a URL, a path) may break anywhere, so one long link does not
+   force every other column down to its longest word. */
+.vditor-reset table tr > :is(td, th) :is(a, code, [data-type="a"], [data-type="code"]) {
+  overflow-wrap: anywhere;
+}
+/* Left-aligned headers; a markdown alignment (:---:, ---:) arrives as the align
+   attribute and an HTML clipping's own inline text-align still wins. */
+.vditor-reset th:not([align]) {
+  text-align: start;
+}
 .vditor-reset th {
-  background: var(--msl-doc-table-header) !important;
+  background: transparent !important;
   color: var(--msl-doc-fg, var(--vscode-editor-foreground)) !important;
-  font-weight: 720 !important;
+  font-weight: 650 !important;
 }
 .vditor-reset tr:hover > td {
   background: var(--msl-doc-table-hover) !important;
+}
+/* vditor's caret prop in each row's first cell (24px, see the preview rule
+   below) was taller than one line of table text, so every markdown row stood
+   6px taller than its neighbours in an HTML table. One line is enough to keep
+   a caret in an empty cell. */
+.vditor-reset table :is(td, th):first-child::after {
+  min-height: 1.5em !important;
 }
 .vditor-reset code:not(pre code),
 .vditor-reset p code:not(.hljs):not(.highlight-chroma),
