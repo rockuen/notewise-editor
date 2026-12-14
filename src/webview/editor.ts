@@ -2,6 +2,7 @@ import Vditor from 'vditor';
 import 'vditor/dist/index.css';
 import type { ColorRole, DocumentInfo, EditorSettings, WikiLinkCandidate } from '../messages';
 import { installLuteStrikethroughPatch, isStrikethrough1Off } from './lutePatch';
+import { attachTableCellSelection } from './tableCellSelection';
 import { sendError, sendInfo, sendOpenLink, sendOpenWikiLink, sendPasteImage } from './sync';
 
 export interface NoteWiseEditorView {
@@ -75,6 +76,7 @@ export function createMarkdownEditor(
   let detachInlineFormatHotkeys: (() => void) | undefined;
   let detachFindBar: (() => void) | undefined;
   let detachWrappedCellArrows: (() => void) | undefined;
+  let detachTableCellSelection: (() => void) | undefined;
 
   // Before vditor loads lute: its first render must already ignore single `~`.
   installLuteStrikethroughPatch();
@@ -160,6 +162,8 @@ export function createMarkdownEditor(
       detachFindBar = mountFindBar(parent);
       detachWrappedCellArrows?.();
       detachWrappedCellArrows = patchWrappedCellArrows(parent);
+      detachTableCellSelection?.();
+      detachTableCellSelection = attachTableCellSelection(parent);
       detachImeComposition?.();
       detachImeComposition = patchImeComposition(parent, vditor);
       detachTabIndentHandling?.();
@@ -233,6 +237,8 @@ export function createMarkdownEditor(
       detachFindBar = undefined;
       detachWrappedCellArrows?.();
       detachWrappedCellArrows = undefined;
+      detachTableCellSelection?.();
+      detachTableCellSelection = undefined;
       detachImageResize();
       clearWikiLinkDecorations();
       vditor.destroy();

@@ -11,6 +11,7 @@ NoteWise Markdown Editor combines a calendar sidebar with a polished Markdown li
 - Custom live editor for `.md` and `.markdown` files.
 - Notes over 200 KB ask before opening in NoteWise, which can freeze for a while on very large notes, and offer the text editor instead. Change the limit with `noteWise.editor.largeNoteThresholdKB` (`0` turns the question off).
 - Markdown preview behavior for tables, images, links, headings, lists, and blockquotes while staying editable.
+- Spreadsheet-style table cell selection: drag from one cell into another (or Shift+click) to select a block of cells, then `Ctrl+C` / `Cmd+C` copies them as rows and columns that paste into a spreadsheet such as Excel as cells. A drag inside one cell still selects text.
 - External `http`, `https`, `mailto`, and `tel` links open through the OS default browser/app.
 - Local `.html` files open in the web browser instead of an editor tab - both note links and calendar clicks - keeping any `#anchor` from the link. Set `noteWise.openHtmlIn` to `editor` to go back to the old behavior.
 - Inline code keeps the same font size as surrounding text for readability.
